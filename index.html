@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#fae100" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <title>kakao</title>
+  <title>kakao 메일 인증 로그인</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -15,38 +15,44 @@
     <div class="kakao-wrap">
       <h1 class="kakao-logo">kakao</h1>
 
-      <section class="kakao-card" aria-label="카카오 로그인">
+      <section class="kakao-card" aria-label="이메일 인증 로그인">
         <form id="auth-form" class="kakao-form" novalidate>
           <div id="name-field" class="field-line" hidden>
             <input
               id="name"
               name="name"
               type="text"
-              placeholder="이름"
+              placeholder="이름 (선택 · 미입력 시 이메일 앞부분 사용)"
               autocomplete="name"
             />
           </div>
 
           <div class="field-line">
             <input
-              id="handle"
-              name="handle"
-              type="text"
-              placeholder="카카오메일 아이디, 이메일, 전화번호"
-              autocomplete="username"
+              id="email"
+              name="email"
+              type="email"
+              placeholder="이메일 주소 (예: name@gmail.com)"
+              autocomplete="email"
               required
             />
           </div>
 
-          <div class="field-line">
-            <input
-              id="password"
-              name="password"
-              type="password"
-              placeholder="비밀번호"
-              autocomplete="current-password"
-              required
-            />
+          <div class="verify-box">
+            <div class="verify-row">
+              <input
+                id="verify-code"
+                name="verifyCode"
+                type="text"
+                inputmode="numeric"
+                maxlength="8"
+                placeholder="메일로 받은 인증번호 입력"
+                autocomplete="one-time-code"
+              />
+              <button id="send-code-btn" type="button" class="btn-verify">인증메일 전송</button>
+              <button id="confirm-code-btn" type="button" class="btn-verify confirm" disabled>인증 확인</button>
+            </div>
+            <p id="verify-status" class="verify-status">이메일을 입력하고 [인증메일 전송]을 눌러 인증번호를 받아 주세요.</p>
           </div>
 
           <label class="save-option">
@@ -54,21 +60,21 @@
               <input id="remember" type="checkbox" checked />
               <span class="radio-check-box" aria-hidden="true"></span>
             </span>
-            <span>간편로그인 정보 저장</span>
-            <span class="info-badge" title="브라우저 로컬 저장소에 로그인 정보를 저장합니다">i</span>
+            <span>인증된 이메일 정보 저장</span>
+            <span class="info-badge" title="인증 완료된 이메일 정보를 브라우저에 저장합니다">i</span>
           </label>
 
           <p id="auth-error" class="auth-error" role="alert"></p>
 
-          <button id="auth-submit" type="submit" class="btn-kakao-login" disabled>로그인</button>
+          <button id="auth-submit" type="submit" class="btn-kakao-login" disabled>인증 후 로그인</button>
 
           <div class="divider-or"><span>또는</span></div>
 
           <button id="qr-btn" type="button" class="btn-qr">QR코드 로그인</button>
 
           <div class="auth-links">
-            <button id="switch-auth" type="button" class="link-btn">회원가입</button>
-            <button id="find-account-btn" type="button" class="link-btn">계정 · 비밀번호 찾기</button>
+            <button id="switch-auth" type="button" class="link-btn">이름 입력 표시</button>
+            <button id="find-account-btn" type="button" class="link-btn">SMTP · 인증 안내</button>
           </div>
         </form>
       </section>

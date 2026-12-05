@@ -87,6 +87,71 @@ html, body {
   letter-spacing: -0.25px;
 }
 
+.verify-box {
+  margin: -4px 0 22px;
+  padding: 12px;
+  border: 1px solid #ececec;
+  border-radius: 6px;
+  background: #fafafa;
+}
+
+.verify-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.verify-row input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  border: 1px solid #d8d8d8;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #1e1e1e;
+  font-size: 14px;
+  padding: 0 10px;
+}
+
+.verify-row input:focus {
+  outline: none;
+  border-color: #1e1e1e;
+}
+
+.btn-verify {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #d4d4d4;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #1e1e1e;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn-verify.confirm:not(:disabled) {
+  background: #fae100;
+  border-color: #e6cf00;
+}
+
+.btn-verify:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.verify-status {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #666666;
+}
+
+.verify-status.verified {
+  color: #0b7a3e;
+  font-weight: 600;
+}
+
 .save-option {
   display: inline-flex;
   align-items: center;
@@ -565,5 +630,13 @@ html, body {
 
   .kakao-card {
     padding: 28px 20px 24px;
+  }
+
+  .verify-row {
+    flex-wrap: wrap;
+  }
+
+  .btn-verify {
+    flex: 1;
   }
 }

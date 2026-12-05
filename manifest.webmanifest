@@ -1,5 +1,5 @@
 {
-  "name": "kakao 모바일",
+  "name": "kakao 메일 인증 로그인",
   "short_name": "kakao",
   "start_url": "./index.html",
   "display": "standalone",

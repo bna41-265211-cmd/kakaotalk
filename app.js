@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id);
-const SAVED_SESSION_KEY = 'talkon_mobile_saved_session';
+const SAVED_EMAIL_KEY = 'talkon_verified_email_cache';
 const DEFAULT_TIMEOUT_MS = 12000;
+const VERIFY_TTL_MS = 5 * 60 * 1000;
 
 function resolveBaseUrl() {
   const params = new URLSearchParams(location.search);
@@ -21,8 +22,10 @@ let current = null;
 let members = [];
 let messages = [];
 let source = null;
-let register = false;
+let showNameField = false;
 let submittingAuth = false;
+let sendingMail = false;
+let verifyingCode = false;
 let selected = new Map();
 let friends = [];
 let busy = false;
@@ -31,28 +34,36 @@ let more = false;
 let pending = null;
 let searchVersion = 0;
 
-function saveLoginCache(handle, password, name) {
+// 실제 메일 전송(/api/auth/send-code) 및 인증 확인(/api/auth/verify-code)이 성공해야만 verified = true
+let verification = {
+  email: '',
+  challengeId: '',
+  sentToMail: false,
+  expiresAt: 0,
+  verified: false
+};
+
+function saveVerifiedEmailCache(email, name) {
   try {
-    localStorage.setItem(SAVED_SESSION_KEY, JSON.stringify({
-      handle: (handle || '').trim(),
-      password: password || '',
+    localStorage.setItem(SAVED_EMAIL_KEY, JSON.stringify({
+      email: (email || '').trim().toLowerCase(),
       name: (name || '').trim()
     }));
   } catch {}
 }
 
-function clearLoginCache() {
+function clearVerifiedEmailCache() {
   try {
-    localStorage.removeItem(SAVED_SESSION_KEY);
+    localStorage.removeItem(SAVED_EMAIL_KEY);
   } catch {}
 }
 
-function readLoginCache() {
+function readVerifiedEmailCache() {
   try {
-    const raw = localStorage.getItem(SAVED_SESSION_KEY);
+    const raw = localStorage.getItem(SAVED_EMAIL_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.handle || !parsed.password) return null;
+    if (!parsed || !parsed.email) return null;
     return parsed;
   } catch {
     return null;
@@ -65,7 +76,7 @@ function toast(msg) {
   t.textContent = msg;
   t.hidden = false;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { t.hidden = true; }, 4500);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 5000);
 }
 
 function el(tag, className, text) {
@@ -83,11 +94,11 @@ function fmtTime(ms) {
 
 function formatNetworkError(err) {
   if (err?.name === 'AbortError') {
-    return `서버 응답 시간이 초과되었습니다 (${baseUrl}). 터널 또는 로컬 서버 상태를 확인하세요.`;
+    return `서버 응답 시간이 초과되었습니다 (${baseUrl}). 메일 전송 서버 상태를 확인하세요.`;
   }
   const msg = err?.message || '네트워크 요청에 실패했습니다.';
   if (/failed to fetch|networkerror|load failed/i.test(msg)) {
-    return `백엔드 서버(${baseUrl})에 연결할 수 없습니다. 31777 서버와 localhost.run 터널, ?server= 주소를 확인하세요.`;
+    return `인증 메일 서버(${baseUrl})에 연결할 수 없습니다. 백엔드 SMTP 메일 API(/api/auth/send-code, /api/auth/verify-code, /api/auth/email-login)를 확인하세요.`;
   }
   return msg;
 }
@@ -128,24 +139,173 @@ function signedOut(keepCache = false) {
   rooms = [];
   messages = [];
   members = [];
-  if (!keepCache) clearLoginCache();
+  if (!keepCache) clearVerifiedEmailCache();
   $('chat-view').hidden = true;
   $('workspace').hidden = true;
   $('auth').hidden = false;
-  updateAuthBtn();
+  resetVerification($('email').value);
+  updateAuthUi();
 }
 
-function isValidIdOrEmail(v) {
+function isEmail(v) {
   const s = (v || '').trim();
-  return /^[a-zA-Z0-9_]{3,24}$/.test(s) || (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.length >= 3 && s.length <= 100);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.length >= 3 && s.length <= 100;
 }
 
-function updateAuthBtn() {
-  const validHandle = isValidIdOrEmail($('handle').value);
-  const validPw = $('password').value.length >= 4;
-  const validName = !register || $('name').value.trim().length > 0;
-  $('auth-submit').disabled = submittingAuth || !(validHandle && validPw && validName);
+function resetVerification(email = '') {
+  verification = {
+    email: email.trim().toLowerCase(),
+    challengeId: '',
+    sentToMail: false,
+    expiresAt: 0,
+    verified: false
+  };
+  $('verify-code').value = '';
+  $('verify-status').textContent = '이메일을 입력하고 [인증메일 전송]을 눌러 인증번호를 받아 주세요.';
+  $('verify-status').classList.remove('verified');
 }
+
+function isEmailAuthVerified() {
+  const emailVal = $('email').value.trim().toLowerCase();
+  return (
+    isEmail(emailVal) &&
+    verification.sentToMail &&
+    verification.verified &&
+    verification.email === emailVal &&
+    Date.now() < verification.expiresAt
+  );
+}
+
+function updateAuthUi() {
+  const emailVal = $('email').value.trim().toLowerCase();
+  const validEmail = isEmail(emailVal);
+
+  if (verification.email && verification.email !== emailVal) {
+    resetVerification(emailVal);
+  } else {
+    verification.email = emailVal;
+  }
+
+  $('send-code-btn').disabled = submittingAuth || sendingMail || !validEmail;
+  $('confirm-code-btn').disabled =
+    submittingAuth ||
+    verifyingCode ||
+    !validEmail ||
+    !verification.sentToMail ||
+    $('verify-code').value.trim().length < 4;
+
+  if (verification.verified) {
+    $('verify-status').textContent = `메일 인증 완료 (${verification.email}) · 로그인 가능`;
+    $('verify-status').classList.add('verified');
+  } else if (verification.sentToMail && Date.now() < verification.expiresAt) {
+    const secLeft = Math.max(1, Math.ceil((verification.expiresAt - Date.now()) / 1000));
+    $('verify-status').textContent = `인증메일이 발송되었습니다. 받은 인증번호를 입력하세요. (남은 시간 약 ${secLeft}초)`;
+    $('verify-status').classList.remove('verified');
+  } else {
+    $('verify-status').textContent = validEmail
+      ? '[인증메일 전송]을 눌러 메일로 인증번호를 받아 주세요.'
+      : '올바른 이메일 주소를 입력해 주세요.';
+    $('verify-status').classList.remove('verified');
+  }
+
+  $('auth-submit').disabled = submittingAuth || !isEmailAuthVerified();
+}
+
+$('send-code-btn').onclick = async () => {
+  const emailVal = $('email').value.trim().toLowerCase();
+  if (!isEmail(emailVal)) {
+    $('auth-error').textContent = '올바른 이메일 주소를 입력해 주세요.';
+    return;
+  }
+
+  sendingMail = true;
+  $('auth-error').textContent = '';
+  updateAuthUi();
+
+  try {
+    const res = await api('/auth/send-code', 'POST', {
+      email: emailVal,
+      purpose: 'email_login'
+    }, 15000);
+
+    const expiresAt = Number(res?.expiresAt) || (Date.now() + VERIFY_TTL_MS);
+    verification = {
+      email: emailVal,
+      challengeId: String(res?.challengeId || res?.id || ''),
+      sentToMail: true,
+      expiresAt,
+      verified: false
+    };
+    $('verify-code').value = '';
+    $('verify-code').focus();
+    toast(`${emailVal} 주소로 인증메일을 전송했습니다. 메일함의 인증번호를 입력해 주세요.`);
+  } catch (err) {
+    verification.sentToMail = false;
+    verification.verified = false;
+    $('auth-error').textContent = `인증메일 전송 실패: ${err.message}`;
+  } finally {
+    sendingMail = false;
+    updateAuthUi();
+  }
+};
+
+$('confirm-code-btn').onclick = async () => {
+  const emailVal = $('email').value.trim().toLowerCase();
+  const inputCode = $('verify-code').value.trim();
+
+  if (!isEmail(emailVal)) {
+    $('auth-error').textContent = '올바른 이메일 주소를 입력해 주세요.';
+    return;
+  }
+  if (!verification.sentToMail) {
+    $('auth-error').textContent = '먼저 [인증메일 전송]을 눌러 메일로 인증번호를 받아 주세요.';
+    return;
+  }
+  if (!inputCode) {
+    $('auth-error').textContent = '메일로 받은 인증번호를 입력해 주세요.';
+    return;
+  }
+  if (Date.now() > verification.expiresAt) {
+    $('auth-error').textContent = '인증번호 유효시간이 만료되었습니다. [인증메일 전송]을 다시 눌러 주세요.';
+    verification.verified = false;
+    updateAuthUi();
+    return;
+  }
+
+  verifyingCode = true;
+  $('auth-error').textContent = '';
+  updateAuthUi();
+
+  try {
+    const res = await api('/auth/verify-code', 'POST', {
+      email: emailVal,
+      challengeId: verification.challengeId || undefined,
+      code: inputCode
+    }, 10000);
+
+    if (res && res.verified === false) {
+      throw new Error(res.error || '인증번호가 일치하지 않습니다.');
+    }
+
+    verification.verified = true;
+    $('auth-error').textContent = '';
+    toast('이메일 인증이 완료되었습니다. 이제 로그인할 수 있습니다.');
+  } catch (err) {
+    verification.verified = false;
+    $('auth-error').textContent = err.message;
+  } finally {
+    verifyingCode = false;
+    updateAuthUi();
+  }
+};
+
+$('verify-code').addEventListener('input', () => {
+  if (verification.verified) {
+    verification.verified = false;
+  }
+  $('auth-error').textContent = '';
+  updateAuthUi();
+});
 
 function renderRooms() {
   $('room-count').textContent = rooms.length;
@@ -262,62 +422,36 @@ async function onSignedIn(user) {
   me = user;
   $('auth').hidden = true;
   $('workspace').hidden = false;
-  const displayName = user?.name || '사용자';
+  const displayName = user?.name || user?.email?.split('@')[0] || '사용자';
   $('my-name').textContent = `${displayName}님`;
   $('my-avatar').textContent = displayName.slice(0, 1).toUpperCase();
-  $('password').value = '';
   $('auth-error').textContent = '';
   await refresh();
   connectStream();
 }
 
-async function tryAutoSignIn() {
+async function tryResumeSession() {
   try {
     const currentUser = await api('/me', 'GET', undefined, 5000);
-    await onSignedIn(currentUser);
-    return;
+    if (currentUser) {
+      await onSignedIn(currentUser);
+      return;
+    }
   } catch {}
 
-  const cached = readLoginCache();
-  if (!cached) {
-    updateAuthBtn();
-    return;
+  const cached = readVerifiedEmailCache();
+  if (cached?.email) {
+    $('email').value = cached.email;
+    if (cached.name) $('name').value = cached.name;
   }
-
-  $('handle').value = cached.handle;
-  $('password').value = cached.password;
-  updateAuthBtn();
-
-  try {
-    const loggedInUser = await api('/login', 'POST', {
-      handle: cached.handle,
-      password: cached.password,
-      remember: true
-    }, 6000);
-    await onSignedIn(loggedInUser);
-  } catch {
-    $('password').value = '';
-    updateAuthBtn();
-  }
-}
-
-function setRegisterMode(nextRegister) {
-  register = Boolean(nextRegister);
-  $('name-field').hidden = !register;
-  $('name').required = register;
-  $('auth-submit').textContent = register ? '회원가입' : '로그인';
-  $('switch-auth').textContent = register ? '로그인으로 돌아가기' : '회원가입';
-  $('auth-error').textContent = '';
-  updateAuthBtn();
+  updateAuthUi();
 }
 
 $('switch-auth').onclick = () => {
-  setRegisterMode(!register);
-  if (register) {
-    $('name').focus();
-  } else {
-    $('handle').focus();
-  }
+  showNameField = !showNameField;
+  $('name-field').hidden = !showNameField;
+  $('switch-auth').textContent = showNameField ? '이름 입력 숨기기' : '이름 입력 표시';
+  if (showNameField) $('name').focus();
 };
 
 $('qr-btn').onclick = () => {
@@ -325,13 +459,13 @@ $('qr-btn').onclick = () => {
 };
 
 $('find-account-btn').onclick = () => {
-  toast('아이디는 영문·숫자·밑줄 3~24자 또는 이메일, 비밀번호는 4자 이상 입력해 주세요.');
+  toast('백엔드 서버의 /api/auth/send-code(메일 발송)와 /api/auth/verify-code(번호 검증)를 거쳐야 로그인됩니다.');
 };
 
-for (const id of ['handle', 'password', 'name']) {
+for (const id of ['email', 'name']) {
   $(id).addEventListener('input', () => {
     $('auth-error').textContent = '';
-    updateAuthBtn();
+    updateAuthUi();
   });
 }
 
@@ -339,24 +473,20 @@ $('auth-form').onsubmit = async e => {
   e.preventDefault();
   if (submittingAuth) return;
 
-  const handleVal = $('handle').value.trim();
-  const passwordVal = $('password').value;
-  const nameVal = $('name').value.trim();
+  const emailVal = $('email').value.trim().toLowerCase();
+  const codeVal = $('verify-code').value.trim();
+  const customName = $('name').value.trim();
+  const derivedName = customName || emailVal.split('@')[0];
   const rememberVal = $('remember').checked;
 
-  if (!isValidIdOrEmail(handleVal)) {
-    $('auth-error').textContent = '아이디는 영문·숫자·밑줄(_) 3~24자 또는 이메일 형식으로 입력하세요.';
-    updateAuthBtn();
+  if (!isEmail(emailVal)) {
+    $('auth-error').textContent = '올바른 이메일 주소를 입력해 주세요.';
+    updateAuthUi();
     return;
   }
-  if (passwordVal.length < 4) {
-    $('auth-error').textContent = '비밀번호는 4자 이상 입력하세요.';
-    updateAuthBtn();
-    return;
-  }
-  if (register && !nameVal) {
-    $('auth-error').textContent = '회원가입 시 이름을 입력하세요.';
-    updateAuthBtn();
+  if (!isEmailAuthVerified()) {
+    $('auth-error').textContent = '메일로 인증번호를 전송하고 [인증 확인]을 먼저 완료해야 로그인할 수 있습니다.';
+    updateAuthUi();
     return;
   }
 
@@ -365,23 +495,43 @@ $('auth-form').onsubmit = async e => {
   $('auth-error').textContent = '';
 
   try {
-    const user = await api(register ? '/register' : '/login', 'POST', {
-      handle: handleVal,
-      password: passwordVal,
-      name: nameVal,
-      remember: rememberVal
-    });
-    if (rememberVal) {
-      saveLoginCache(handleVal, passwordVal, nameVal || user.name || handleVal);
-    } else {
-      clearLoginCache();
+    let user;
+    try {
+      user = await api('/auth/email-login', 'POST', {
+        email: emailVal,
+        challengeId: verification.challengeId || undefined,
+        code: codeVal,
+        name: derivedName,
+        remember: rememberVal
+      }, 10000);
+    } catch {
+      // /api/auth/email-login 전용 경로가 없으면 서버 세션 확인(/me) 또는 /login으로 연결
+      try {
+        user = await api('/me', 'GET', undefined, 5000);
+      } catch {
+        user = await api('/login', 'POST', {
+          handle: emailVal,
+          email: emailVal,
+          name: derivedName,
+          emailVerified: true,
+          remember: rememberVal
+        }, 10000);
+      }
     }
+
+    if (rememberVal) {
+      saveVerifiedEmailCache(emailVal, derivedName);
+    } else {
+      clearVerifiedEmailCache();
+    }
+
+    resetVerification(emailVal);
     await onSignedIn(user);
   } catch (err) {
     $('auth-error').textContent = err.message;
   } finally {
     submittingAuth = false;
-    updateAuthBtn();
+    updateAuthUi();
   }
 };
 
@@ -533,5 +683,5 @@ document.querySelectorAll('[data-close-dialog]').forEach(btn => {
   });
 });
 
-updateAuthBtn();
-tryAutoSignIn();
+updateAuthUi();
+tryResumeSession();
