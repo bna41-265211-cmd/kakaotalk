@@ -1,0 +1,9 @@
+{
+  "name": "kakao 모바일",
+  "short_name": "kakao",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#fae100",
+  "theme_color": "#fae100",
+  "icons": []
+}

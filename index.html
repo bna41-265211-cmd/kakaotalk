@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#fae100" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <title>kakao</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+
+  <main id="auth" class="kakao-page">
+    <div class="kakao-wrap">
+      <h1 class="kakao-logo">kakao</h1>
+
+      <section class="kakao-card" aria-label="카카오 로그인">
+        <form id="auth-form" class="kakao-form" novalidate>
+          <div id="name-field" class="field-line" hidden>
+            <input
+              id="name"
+              name="name"
+              type="text"
+              placeholder="이름"
+              autocomplete="name"
+            />
+          </div>
+
+          <div class="field-line">
+            <input
+              id="handle"
+              name="handle"
+              type="text"
+              placeholder="카카오메일 아이디, 이메일, 전화번호"
+              autocomplete="username"
+              required
+            />
+          </div>
+
+          <div class="field-line">
+            <input
+              id="password"
+              name="password"
+              type="password"
+              placeholder="비밀번호"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+
+          <label class="save-option">
+            <span class="radio-check-wrap">
+              <input id="remember" type="checkbox" checked />
+              <span class="radio-check-box" aria-hidden="true"></span>
+            </span>
+            <span>간편로그인 정보 저장</span>
+            <span class="info-badge" title="브라우저 로컬 저장소에 로그인 정보를 저장합니다">i</span>
+          </label>
+
+          <p id="auth-error" class="auth-error" role="alert"></p>
+
+          <button id="auth-submit" type="submit" class="btn-kakao-login" disabled>로그인</button>
+
+          <div class="divider-or"><span>또는</span></div>
+
+          <button id="qr-btn" type="button" class="btn-qr">QR코드 로그인</button>
+
+          <div class="auth-links">
+            <button id="switch-auth" type="button" class="link-btn">회원가입</button>
+            <button id="find-account-btn" type="button" class="link-btn">계정 · 비밀번호 찾기</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <footer class="kakao-footer">
+      <div class="footer-links">
+        <span>한국어 <span class="caret">∨</span></span>
+        <span class="sep">|</span>
+        <span>이용약관</span>
+        <span class="sep">|</span>
+        <strong class="policy-bold">개인정보 처리방침</strong>
+        <span class="sep">|</span>
+        <span>고객센터</span>
+      </div>
+      <div class="footer-copy">© Kakao Corp.</div>
+    </footer>
+  </main>
+
+  <section id="workspace" class="workspace" hidden>
+    <header class="topbar">
+      <div class="me-box">
+        <span id="my-avatar" class="avatar">K</span>
+        <span id="my-name" class="my-name">사용자님</span>
+        <span id="connection" class="conn-badge">연결 중...</span>
+      </div>
+      <div class="top-actions">
+        <button id="new-room-btn" type="button" class="mini-btn">+ 새 대화</button>
+        <button id="logout-btn" type="button" class="mini-btn">로그아웃</button>
+      </div>
+    </header>
+
+    <div class="room-toolbar">
+      <input id="room-filter" type="search" placeholder="대화방 검색" />
+      <span class="room-count-wrap">방 <strong id="room-count">0</strong></span>
+    </div>
+
+    <div id="rooms" class="rooms"></div>
+  </section>
+
+  <section id="chat-view" class="chat-view" hidden>
+    <header class="chat-header">
+      <button id="back-to-rooms" type="button" class="mini-btn">← 뒤로</button>
+      <div class="chat-title-wrap">
+        <div id="room-title" class="chat-title">대화방</div>
+        <div id="room-meta" class="chat-meta"></div>
+      </div>
+      <button id="show-members" type="button" class="mini-btn">참여자</button>
+    </header>
+
+    <div id="timeline" class="timeline">
+      <button id="older-btn" type="button" class="older-btn" hidden>이전 메시지 보기</button>
+      <div id="messages" class="messages"></div>
+    </div>
+
+    <form id="send-form" class="send-form">
+      <input id="message" type="text" placeholder="메시지를 입력하세요" autocomplete="off" />
+      <button id="send-btn" type="submit" class="send-btn" disabled>전송</button>
+    </form>
+  </section>
+
+  <dialog id="people-dialog" class="dialog">
+    <form id="create-form" method="dialog" class="dialog-box">
+      <h3>새 대화 시작</h3>
+      <input id="user-search" type="search" placeholder="아이디로 사용자 검색" />
+      <div id="people" class="people-list"></div>
+      <div id="selected" class="selected-text"></div>
+      <input id="new-title" type="text" placeholder="대화방 이름" />
+      <label class="inline-check">
+        <input id="group-mode" type="checkbox" />
+        <span>단체 대화방으로 생성</span>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="mini-btn" data-close-dialog="people-dialog">닫기</button>
+        <button id="create-room-btn" type="submit" class="mini-btn primary" disabled>생성</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="members-dialog" class="dialog">
+    <div class="dialog-box">
+      <h3>대화 참여자</h3>
+      <div id="member-list" class="people-list"></div>
+      <div class="dialog-actions">
+        <button type="button" class="mini-btn" data-close-dialog="members-dialog">닫기</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
